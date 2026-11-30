@@ -13,6 +13,7 @@ module Utils (
     Output (..),
     ArbWMethod (..),
     ArbWpMethod (..),
+    ArbHSIMethod (..),
     ArbRandomWords (..),
     ArbRandomWalk (..),
     ArbRandomWMethod (..),
@@ -61,12 +62,17 @@ import Haal.EquivalenceOracle.WpMethod (
  )
 import System.Random
 import Test.QuickCheck (Arbitrary (..), Gen, choose, elements, vectorOf)
+import Haal.EquivalenceOracle.HSIMethod
+import Data.Coerce (coerce)
 
 newtype ArbWMethodConfig = ArbWMethodConfig WMethodConfig deriving (Show, Eq)
 newtype ArbWMethod = ArbWMethod WMethod deriving (Show, Eq)
 
 newtype ArbWpMethodConfig = ArbWpMethodConfig WpMethodConfig deriving (Show, Eq)
 newtype ArbWpMethod = ArbWpMethod WpMethod deriving (Show, Eq)
+
+-- HSI method re-uses WMethodConfig
+newtype ArbHSIMethod = ArbHSIMethod HSIMethod deriving (Show, Eq)
 
 newtype ArbRandomWordsConfig = ArbRandomWordsConfig RandomWordsConfig deriving (Show, Eq)
 newtype ArbRandomWords = ArbRandomWords RandomWords deriving (Show, Eq)
@@ -81,22 +87,19 @@ newtype ArbRandomWpMethodConfig = ArbRandomWpMethodConfig RandomWpMethodConfig d
 newtype ArbRandomWpMethod = ArbRandomWpMethod RandomWpMethod deriving (Show, Eq)
 
 instance Arbitrary ArbWMethodConfig where
-    arbitrary = do
-        d <- choose (1, 5)
-        return (ArbWMethodConfig (WMethodConfig d))
+    arbitrary = ArbWMethodConfig . WMethodConfig . coerce <$> (choose (1, 5) :: Gen Int)
+
 instance Arbitrary ArbWMethod where
-    arbitrary = do
-        (ArbWMethodConfig config) <- arbitrary :: Gen ArbWMethodConfig
-        return (ArbWMethod (either error id (mkWMethod config)))
+    arbitrary = ArbWMethod . either error id . mkWMethod . coerce <$> (arbitrary :: Gen ArbWMethodConfig)
 
 instance Arbitrary ArbWpMethodConfig where
-    arbitrary = do
-        d <- choose (1, 5)
-        return (ArbWpMethodConfig (WpMethodConfig d))
+    arbitrary = ArbWpMethodConfig . WpMethodConfig . coerce <$> (choose (1, 5) :: Gen Int)
+
 instance Arbitrary ArbWpMethod where
-    arbitrary = do
-        (ArbWpMethodConfig config) <- arbitrary :: Gen ArbWpMethodConfig
-        return (ArbWpMethod (either error id (mkWpMethod config)))
+    arbitrary = ArbWpMethod . either error id . mkWpMethod . coerce <$> (arbitrary :: Gen ArbWpMethodConfig)
+
+instance Arbitrary ArbHSIMethod where
+    arbitrary = ArbHSIMethod . either error id . mkHSIMethod . coerce <$> (arbitrary :: Gen ArbWMethodConfig)
 
 instance Arbitrary ArbRandomWordsConfig where
     arbitrary = do
@@ -106,10 +109,9 @@ instance Arbitrary ArbRandomWordsConfig where
         seed <- choose (17, 69)
         let randGen = mkStdGen seed
         return (ArbRandomWordsConfig (RandomWordsConfig randGen lim minL maxL))
+
 instance Arbitrary ArbRandomWords where
-    arbitrary = do
-        (ArbRandomWordsConfig config) <- arbitrary :: Gen ArbRandomWordsConfig
-        return (ArbRandomWords (either error id (mkRandomWords config)))
+    arbitrary = ArbRandomWords . either error id . mkRandomWords . coerce <$> (arbitrary :: Gen ArbRandomWordsConfig)
 
 instance Arbitrary ArbRandomWalkConfig where
     arbitrary = do
@@ -118,10 +120,9 @@ instance Arbitrary ArbRandomWalkConfig where
         seed <- choose (17, 69)
         let randGen = mkStdGen seed
         return (ArbRandomWalkConfig (RandomWalkConfig randGen lim restart))
+
 instance Arbitrary ArbRandomWalk where
-    arbitrary = do
-        (ArbRandomWalkConfig config) <- arbitrary :: Gen ArbRandomWalkConfig
-        return (ArbRandomWalk (either error id (mkRandomWalk config)))
+    arbitrary = ArbRandomWalk . either error id . mkRandomWalk . coerce <$> (arbitrary :: Gen ArbRandomWalkConfig)
 
 instance Arbitrary ArbRandomWMethodConfig where
     arbitrary = do
@@ -130,10 +131,9 @@ instance Arbitrary ArbRandomWMethodConfig where
         wpr <- choose (10, 20)
         wl <- choose (1, 5)
         return (ArbRandomWMethodConfig (RandomWMethodConfig randGen wpr wl))
+
 instance Arbitrary ArbRandomWMethod where
-    arbitrary = do
-        (ArbRandomWMethodConfig config) <- arbitrary :: Gen ArbRandomWMethodConfig
-        return (ArbRandomWMethod (either error id (mkRandomWMethod config)))
+    arbitrary = ArbRandomWMethod . either error id . mkRandomWMethod . coerce <$> (arbitrary :: Gen ArbRandomWMethodConfig)
 
 instance Arbitrary ArbRandomWpMethodConfig where
     arbitrary = do
@@ -145,9 +145,7 @@ instance Arbitrary ArbRandomWpMethodConfig where
         return (ArbRandomWpMethodConfig (RandomWpMethodConfig randGen e m l))
 
 instance Arbitrary ArbRandomWpMethod where
-    arbitrary = do
-        (ArbRandomWpMethodConfig config) <- arbitrary :: Gen ArbRandomWpMethodConfig
-        return (ArbRandomWpMethod (either error id (mkRandomWpMethod config)))
+    arbitrary = ArbRandomWpMethod . either error id . mkRandomWpMethod . coerce <$> (arbitrary :: Gen ArbRandomWpMethodConfig)
 
 class (EquivalenceOracle oracle) => OracleWrapper w oracle | w -> oracle where
     unwrap :: w -> oracle
@@ -157,6 +155,9 @@ instance OracleWrapper ArbWMethod WMethod where
 
 instance OracleWrapper ArbWpMethod WpMethod where
     unwrap (ArbWpMethod o) = o
+
+instance OracleWrapper ArbHSIMethod HSIMethod where
+    unwrap (ArbHSIMethod o) = o
 
 instance OracleWrapper ArbRandomWords RandomWords where
     unwrap (ArbRandomWords o) = o

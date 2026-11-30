@@ -75,6 +75,7 @@ library:
 
 tests:
   haal-test:
+    defaults: hspec/hspec@main
     main:                Spec.hs
     source-dirs:         test
     ghc-options:
@@ -103,8 +104,9 @@ benchmarks:
     - -O2
     dependencies:
     - haal
-    - tasty-bench
     - tasty
+    - tasty-bench
+    - tasty-hunit
     - containers
     - mtl
     - random
