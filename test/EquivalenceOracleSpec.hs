@@ -32,7 +32,6 @@ import Data.Maybe (isJust)
 prop_identity :: (OracleWrapper w oracle) => Mealy Input Output -> w -> Bool
 prop_identity (Mealy aut) w = ([], []) == snd (runReader (findCex (unwrap w) aut) aut)
 
---  TODO:
 --  Two distinct automata may still be bisimilar (for instance, they may be isomorphic). And
 --  the `Eq` instance only checks whether the two automata are exactly equal (by checking all transitions).
 --
