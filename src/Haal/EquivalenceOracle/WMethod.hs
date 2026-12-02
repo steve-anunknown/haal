@@ -48,11 +48,10 @@ wmethodSuiteSize ::
     Int
 wmethodSuiteSize (WMethod (WMethodConfig d)) aut = size
   where
-    alphabet = Set.size $ inputs aut
-    accessSeqs = Map.size $ accessSequences aut
-    characterizingSet = Set.size $ testSuffixes (globalCharacterizingSet aut)
-    transitionCover = accessSeqs * alphabet
-    size = sum [transitionCover * (alphabet ^ n) * characterizingSet | n <- [0 .. d]]
+    alphabet = Set.size . inputs $ aut
+    accessSeqs = Map.size . accessSequences $ aut
+    characterizingSet = Set.size . testSuffixes . globalCharacterizingSet $ aut
+    size = sum [accessSeqs * (alphabet ^ n) * characterizingSet | n <- [0 .. d + 1]]
 
 -- | The 'wmethodSuite' function generates the test suite for the W-method and a new oracle.
 wmethodSuite ::
@@ -68,12 +67,11 @@ wmethodSuite wm@(WMethod (WMethodConfig d)) aut = (wm, suite)
   where
     alphabet = Set.toList $ inputs aut
     accessSeqs = accessSequences aut
-    characterizingSet = Set.toList $ testSuffixes (globalCharacterizingSet aut)
-    transitionCover = [a ++ [inp] | a <- Map.elems accessSeqs, inp <- alphabet]
-    middlesByDepth = [replicateM n alphabet | n <- [0 .. d]]
+    characterizingSet = Set.toList . testSuffixes . globalCharacterizingSet $ aut
+    middlesByDepth = [replicateM n alphabet | n <- [0 .. d + 1]]
     suite =
         concat
-            [ [acc ++ middle ++ char | acc <- transitionCover, char <- characterizingSet]
+            [ [acc ++ middle ++ char | acc <- Map.elems accessSeqs, char <- characterizingSet]
             | middles <- middlesByDepth
             , middle <- middles
             ]
