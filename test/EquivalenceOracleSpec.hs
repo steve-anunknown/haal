@@ -5,7 +5,7 @@ module EquivalenceOracleSpec (
 import Control.Monad.Reader
 import qualified Data.Set as Set
 import Haal.Automaton.MealyAutomaton (MealyAutomaton, mkMealyAutomaton)
-import Haal.BlackBox (states)
+import Haal.BlackBox (states, difference)
 import Haal.EquivalenceOracle (EquivalenceOracle (..))
 import Haal.EquivalenceOracle.WMethod (
     RandomWMethodConfig (..),
@@ -26,14 +26,25 @@ import System.Random (mkStdGen)
 import Test.Hspec (Spec, context, describe, it, shouldBe, shouldNotBe, shouldSatisfy)
 import Test.QuickCheck (Property, property, (==>))
 import Utils
+import Data.Maybe (isJust)
 
 -- Generic identity and difference properties
 prop_identity :: (OracleWrapper w oracle) => Mealy Input Output -> w -> Bool
 prop_identity (Mealy aut) w = ([], []) == snd (runReader (findCex (unwrap w) aut) aut)
 
+--  TODO:
+--  Two distinct automata may still be bisimilar (for instance, they may be isomorphic). And
+--  the `Eq` instance only checks whether the two automata are exactly equal (by checking all transitions).
+--
+--  This is why `difference` is used instead of `/=`.  If `difference` returns  Just _ , then you are
+--  certain that the automata are not bisimilar.
+--
+--  The chances of generating a case where the two (random) automata are bisimilar are extremely
+--  small. Randomly generated `Mealy` may not be minimal. (Although the probability is very
+--  low.)
 prop_difference :: (OracleWrapper w oracle) => Mealy Input Output -> Mealy Input Output -> w -> Property
 prop_difference (Mealy aut1) (Mealy aut2) w =
-    aut1 /= aut2 ==> ([], []) /= snd (runReader (findCex (unwrap w) aut1) aut2)
+    isJust (difference aut1 aut2) ==> ([], []) /= snd (runReader (findCex (unwrap w) aut1) aut2)
 
 -- WMethod-specific cardinality law
 prop_WMethodCardinality :: ArbWMethod -> Mealy Input Output -> Bool
