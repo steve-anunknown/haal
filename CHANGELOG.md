@@ -33,6 +33,14 @@ and this project adheres to the
 - `Haal.Experiment.cachedExperiment`: `experiment`, wrapping the SUL in a
   `CachedSUL`, returning the model and the number of queries the cache saved.
 
+### Fixed
+
+- `WMethod.hs` had a bug where the test suite that was constructed by the
+  W-method was `A * I^{1 .. d + 1} * W` instead of `A * I^{0 .. d + 1} * W`,
+  where `A` are the access sequences, `I` the input alphabet, `d` the depth
+  and `W` the characterizing set. Consequently, the W-method test suite now
+  contains `|A| * |W|` more test cases.
+
 ### Changed (breaking)
 
 - `Haal.BlackBox.SUL` takes `i` and `o` as class parameters again
