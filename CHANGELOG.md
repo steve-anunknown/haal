@@ -40,6 +40,10 @@ and this project adheres to the
   where `A` are the access sequences, `I` the input alphabet, `d` the depth
   and `W` the characterizing set. Consequently, the W-method test suite now
   contains `|A| * |W|` more test cases.
+- `prop_difference` had a bug where `/=` was used instead of `Haal.BlackBox.difference`.
+  This was wrong because the property meant to test that "if a sequence that showcases
+  diverging behaviour between two automata exists, an equivalence oracle finds it", so
+  it would erroneously fail if two automata were not equal, but were bisimilar.
 
 ### Changed (breaking)
 
