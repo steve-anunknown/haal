@@ -42,14 +42,13 @@ module Haal.EquivalenceOracle.HSIMethod (
 
 import Control.Monad.State (MonadState (..), evalState, gets, modify')
 import Data.Coerce (coerce)
-import Data.Foldable (traverse_)
-import Data.List (sortOn)
 import Data.Map.Strict qualified as Map
 import Data.Set qualified as Set
 
 import Haal.BlackBox (Automaton (..), Finite, FiniteOrd, accessSequences)
 import Haal.EquivalenceOracle (EquivalenceOracle (..))
 import Haal.EquivalenceOracle.WMethod (WMethodConfig (..))
+import Data.Semigroup (Max(Max), Arg (Arg))
 
 -- | The 'HSIMethod' type represents the HSI-method equivalence oracle.
 newtype HSIMethod = HSIMethod
@@ -102,6 +101,8 @@ computePrefixes extraStates aut = stateCover
 {- | Computes the state characteriser. In this case it is a set of suffixes
 for each state. It is computed from a "splitting tree". The set of
 suffixes is so-called "harmonised".
+
+The words returned are distinct and in decreasing order.
 -}
 stateIdentifierFor :: (Ord s) => Partition s -> SplittingTree s i o -> s -> [[i]]
 stateIdentifierFor p st s = go firstNode
@@ -191,28 +192,13 @@ updateParent (Right node) target output = modify' foo
     foo prs = prs{splittingTree = (splittingTree prs){innerParent = Map.insert node (target, output) (innerParent (splittingTree prs))}}
 
 updateLabel :: (MonadState (PRState s i o) m) => InnerNode -> [i] -> m ()
-updateLabel node witness = modify' (\prs -> prs{splittingTree = (splittingTree prs){label = Map.insert node witness (label (splittingTree prs))}})
+updateLabel node w = modify' (\prs -> prs{splittingTree = (splittingTree prs){label = Map.insert node w (label (splittingTree prs))}})
 
 genNextNodeId :: (MonadState (PRState s i o) m) => m InnerNode
 genNextNodeId = do
     idx <- gets nextNodeId
     modify' (\prs -> prs{nextNodeId = succ (nextNodeId prs)})
     return idx
-
-{- | Normalises a partition in the sense that the block numbers start at 0
-and leave no gaps in between block numbers.
--}
-cleanupP :: Partition s -> Partition s
-cleanupP (Partition m) = Partition p
-  where
-    p = evalState (Map.traverseWithKey update m) (Map.empty, Block 0)
-    update _ v = do
-        (m2, n) <- get
-        case Map.lookup v m2 of
-            Just k -> pure k
-            Nothing -> do
-                put (Map.insert v n m2, succ n)
-                pure n
 
 -- ** Main algorithm
 
@@ -288,13 +274,10 @@ refineWithSplitter action rev splitter = do
             -- subblock.
             if missingSize == 0
                 then
-                    let ls = Map.toList sizesAndSubblocks
-                        -- TODO: sort(On) is unnecessarily expensive, we only need to
-                        -- know the biggest...
-                        ((o1, _) : smallerBlocks) = sortOn (\(_, (n, _)) -> -n) ls
+                    let (o1, _, smaller) = extractLargest sizesAndSubblocks
                      in return
                             Splitter
-                                { split = Map.fromList (fmap (\(o, (_, lss)) -> (o, lss)) smallerBlocks)
+                                { split = Map.map snd smaller
                                 , leftOut = o1
                                 , witness = newWitness
                                 }
@@ -309,7 +292,7 @@ refineWithSplitter action rev splitter = do
     Map.elems <$> Map.traverseWithKey updateBlock tempChildsMaps2
 
 refineWithOutput :: (MonadState (PRState s i o) m, Ord o, Ord s) => [i] -> (s -> o) -> m [Splitter s i o]
-refineWithOutput witness out = do
+refineWithOutput firstWitness out = do
     currentPartition <- getPartition <$> gets partition
     currentSplittingTree <- gets splittingTree
 
@@ -323,23 +306,23 @@ refineWithOutput witness out = do
         -- Only consider actual splits
         tempChildsMaps2 = Map.filter (\children -> Map.size children >= 2) tempChildsMaps
 
-        updateStates nNIdx o ss = do
+        updateStates nNIdx o (lsSize, ls) = do
             -- Create a new sub-block
             nBIdx <- genNextBlockId
             -- Set all states to that id
-            mapM_ (`updatePartition` nBIdx) ss
+            mapM_ (`updatePartition` nBIdx) ls
             -- And update the tree
             updateParent (Left nBIdx) nNIdx o
-            _ <- updateSize nBIdx (length ss)
+            _ <- updateSize nBIdx lsSize
             return ()
 
         updateBlock b children = do
             -- We skip the biggest part, and don't update the blocks.
-            let ((o1, biggest) : smaller) = sortOn (\(_, ss) -> negate (length ss)) . Map.toList $ children
+            let (o1, biggestSize, smaller) = extractLargest (Map.map (\ls -> (length ls, ls)) children)
 
             -- For the remaining blocks, we update the partition
             nNIdx <- genNextNodeId
-            traverse_ (uncurry (updateStates nNIdx)) smaller
+            _ <- Map.traverseWithKey (updateStates nNIdx) smaller
 
             -- If we are doing the very first split, the nNIdx node does not have a
             -- parent. So we don't have to do updates. Now nNIdx will be the root.
@@ -347,21 +330,27 @@ refineWithOutput witness out = do
                 Nothing -> return ()
                 Just (currentParent, op) -> updateParent (Right nNIdx) currentParent op
 
-            updateLabel nNIdx witness
+            updateLabel nNIdx firstWitness
 
             -- Remember to update the tree structure for the biggest (skipped) block
             updateParent (Left b) nNIdx o1
-            _ <- updateSize b (length biggest)
+            _ <- updateSize b biggestSize
 
             -- Return the splitter, not that we already skipped the larger part.
             return
                 Splitter
-                    { split = Map.fromList smaller
+                    { split = Map.map snd smaller
                     , leftOut = o1
-                    , witness = witness
+                    , witness = firstWitness
                     }
 
     Map.elems <$> Map.traverseWithKey updateBlock tempChildsMaps2
+
+extractLargest :: (Ord o) => Map.Map o (Int, [s]) -> (o, Int, Map.Map o (Int, [s]))
+extractLargest m =
+    let initial = Max (Arg 0 (error "empty map"))
+        Max (Arg bs o) = Map.foldrWithKey (\o0 (s, _) acc -> Max (Arg s o0) <> acc) initial m
+    in (o, bs, Map.delete o m)
 
 initialPRState :: (Ord s) => [s] -> PRState s i o
 initialPRState ls =
@@ -402,7 +391,7 @@ refine outputs transitionsReverse = do
 
     loop initialQueue
     prState <- get
-    pure (cleanupP (partition prState), splittingTree prState)
+    pure (partition prState, splittingTree prState)
 
 {- | Computes the partition which corresponds to the bisimulation equivalence
 relation. And at the same time computes a splitting tree, these contain
@@ -439,11 +428,9 @@ splittingTreeMealy aut =
   actual outputs and inputs. This makes it easier to debug and less
   error-prone. (For instance, it is impossible to mix up the types.)
 
-- I do not know whether `cleanupP` is needed. I think it is possible that
-  gaps are introduced in the block numbering. This is not a problem for the
-  partitions refinement. But it is a problem later on, when I need to know
-  the exact number of blocks (for instance when comparing partitions in the
-  /partition lattice/). The function `cleanupP` does not really show in the
-  profiling results.
+- Some small experiments indicated that enabling the `Strict` language
+  extension has a positive effect. So it might be a good idea to
+  enable that to (some parts) of the algorithm. It is left disabled, as
+  we might use laziness somewhere?
 
 -}
